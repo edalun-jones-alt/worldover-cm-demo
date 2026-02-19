@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Worldover — CM Inventory Management</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <script type="text/babel">
+const { useState } = React;
+
+/* ── Design Tokens ── */
+const C = {
+  pageBg: "#F7F9FB", contentBg: "#FFFFFF", sidebarBg: "#15202E",
+  sidebarActive: "#2563EB", iconRailBg: "#111827",
+  border: "#E5E9EF", borderLight: "#EEF1F5",
+  accent: "#2563EB", teal: "#0EA5A9",
+  green: "#16A34A", greenBg: "#ECFDF5", greenBorder: "#BBF7D0",
+  amber: "#E59700", amberBg: "#FFFBEB", amberBorder: "#FDE68A",
+  red: "#DC2626", redBg: "#FEF2F2", redBorder: "#FECACA",
+  blue: "#2563EB", blueBg: "#EFF6FF", blueBorder: "#BFDBFE",
+  purple: "#7C3AED", purpleBg: "#F5F3FF",
+  textDark: "#1E293B", textMed: "#475569", textLight: "#94A3B8", textMuted: "#CBD5E1",
+  sidebarText: "#94A3B8", barTrack: "#E5E9EF",
+  accentBg: "rgba(37,99,235,0.08)", warningBg: "#FFF5F5", warningBorder: "#FCA5A5",
+};
+
+const statusStyles = {
+  "Available": { bg: C.greenBg, c: C.green, bd: C.greenBorder, dot: false },
+  "Quarantine": { bg: C.amberBg, c: C.amber, bd: C.amberBorder, dot: false },
+  "QC Approved": { bg: C.greenBg, c: C.green, bd: C.greenBorder, dot: true },
+  "QC Pending": { bg: C.amberBg, c: "#D97706", bd: C.amberBorder, dot: true },
+  "QC Failed": { bg: C.redBg, c: C.red, bd: C.redBorder, dot: false },
+  "Expired": { bg: C.redBg, c: C.red, bd: C.redBorder, dot: false },
+  "Low Stock": { bg: C.amberBg, c: C.amber, bd: C.amberBorder, dot: false },
+  "Received": { bg: C.greenBg, c: C.green, bd: C.greenBorder, dot: true },
+  "Batching": { bg: "#EDE9FE", c: "#6D28D9", bd: "#DDD6FE", dot: false },
+  "Filling": { bg: "#FEF3C7", c: "#B45309", bd: "#FDE68A", dot: false },
+  "Packaging": { bg: "#FCE7F3", c: "#BE185D", bd: "#FBCFE8", dot: false },
+  "Complete": { bg: C.greenBg, c: C.green, bd: C.greenBorder, dot: true },
+  "Released": { bg: C.greenBg, c: "#15803D", bd: C.greenBorder, dot: true },
+  "Verified": { bg: C.greenBg, c: C.green, bd: C.greenBorder, dot: true },
+  "Pending Scan": { bg: "#F8FAFC", c: C.textMed, bd: C.border, dot: false },
+  "Awaiting Scan": { bg: "#F8FAFC", c: C.textMed, bd: C.border, dot: false },
+  "Scheduled": { bg: C.blueBg, c: C.blue, bd: C.blueBorder, dot: false },
+};
+
+/* ── Components ── */
+function Badge({ status }) {
+  const s = statusStyles[status] || { bg: "#F8FAFC", c: C.textMed, bd: C.border, dot: false };
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, background: s.bg, color: s.c, border: "1px solid " + s.bd, padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 500, whiteSpace: "nowrap" }}>
+      {s.dot && <span style={{ width: 6, height: 6, borderRadius: "50%", background: s.c }} />}
+      {status}
+    </span>
+  );
+}
+
+function AgentBadge({ agent, color }) {
+  const bg = color === "green" ? "#DCFCE7" : C.blueBg;
+  const fg = color === "green" ? C.green : C.accent;
+  const bd = color === "green" ? "#86EFAC" : C.blueBorder;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: fg, border: "1px solid " + bd, padding: "2px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600 }}>
+      {"✦ " + agent}
+    </span>
+  );
+}
+
+function ProgressBar({ value, max, unit }) {
+  const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
+  const col = pct > 60 ? C.green : pct > 25 ? C.amber : C.red;
+  const display = typeof value === "number" && value % 1 !== 0 ? value.toFixed(1) : value;
+  return (
+    <div style={{ minWidth: 90 }}>
+      <div>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{display}</span>
+        <span style={{ fontSize: 12, color: C.textLight }}>{" /" + max + " " + unit}</span>
+      </div>
+      <div style={{ width: "100%", height: 5, background: C.barTrack, borderRadius: 3, marginTop: 4 }}>
+        <div style={{ width: Math.max(pct, 2) + "%", height: "100%", borderRadius: 3, background: col }} />
+      </div>
+    </div>
+  );
+}
+
+function Dot({ color }) {
+  return (<span style={{ width: 8, height: 8, borderRadius: "50%", background: color || C.textLight, display: "inline-block" }} />);
+}
+
+function SegBar({ segs }) {
+  const total = segs.reduce(function (s, x) { return s + x.v; }, 0) || 1;
+  return (
+    <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", width: "100%", gap: 2 }}>
+      {segs.map(function (s, i) {
+        return (<div key={i} style={{ flex: s.v / total, background: s.c }} />);
+      })}
+    </div>
+  );
+}
+
+function Btn({ children, onClick, primary }) {
+  return (
+    <button onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 6, background: primary ? C.accent : "#FFF", border: "1px solid " + (primary ? C.accent : C.border), color: primary ? "#FFF" : C.textMed, padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: primary ? 600 : 500, cursor: "pointer", whiteSpace: "nowrap" }}>
+      {children}
+    </button>
+  );
+}
+
+function TH({ children }) {
+  return (<th style={{ padding: "12px 12px", textAlign: "left", fontSize: 12, fontWeight: 500, color: C.textLight }}>{children}</th>);
+}
+
+function ScanBox({ onScan, placeholder }) {
+  const [val, setVal] = useState("");
+  function doScan() {
+    if (val.trim()) { onScan(val.trim()); setVal(""); }
+  }
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", border: "2px solid " + C.accent, borderRadius: 10, padding: "10px 14px", background: "#FFF" }}>
+        <span style={{ fontSize: 18, marginRight: 10 }}>{"📷"}</span>
+        <input value={val} onChange={function (e) { setVal(e.target.value); }} onKeyDown={function (e) { if (e.key === "Enter") doScan(); }} placeholder={placeholder} style={{ flex: 1, border: "none", outline: "none", fontSize: 14, background: "transparent" }} />
+      </div>
+      <Btn primary onClick={doScan}>Scan</Btn>
+    </div>
+  );
+}
+
+function InsightCard({ id, title, agent, ac, bullets, sev, proposed, onApprove, onDismiss, status }) {
+  const bc = sev === "warning" ? C.red : sev === "amber" ? C.amber : C.purple;
+  const cardBg = status === "approved" ? C.greenBg : sev === "warning" ? C.warningBg : sev === "amber" ? "#FFFDF5" : "#FAFAFF";
+  const borderCol = status === "approved" ? C.green : bc;
+  const borderBd = status === "approved" ? C.greenBorder : C.borderLight;
+
+  return (
+    <div style={{ background: cardBg, border: "1px solid " + borderBd, borderLeft: "3px solid " + borderCol, borderRadius: "0 10px 10px 0", padding: "16px 20px", marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+        <span style={{ fontSize: 14 }}>{"✦"}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, color: borderCol }}>{title}</span>
+        <AgentBadge agent={agent} color={ac} />
+        {status === "approved" && <Badge status="Verified" />}
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 24, display: "flex", flexDirection: "column", gap: 3 }}>
+        {bullets.map(function (b, i) {
+          return (<li key={i} style={{ fontSize: 13, color: C.textMed, lineHeight: 1.5 }}>{b}</li>);
+        })}
+      </ul>
+      {proposed && !status && (
+        <div style={{ marginTop: 14, background: "#FFF", border: "1px solid " + C.border, borderRadius: 10, padding: "14px 16px" }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: C.textLight, textTransform: "uppercase", marginBottom: 8 }}>Proposed Action</div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{proposed.title}</div>
+          {proposed.details.map(function (d, i) {
+            return (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "4px 0", borderBottom: i < proposed.details.length - 1 ? "1px solid " + C.borderLight : "none" }}>
+                <span style={{ color: C.textLight }}>{d.l}</span>
+                <span style={{ fontWeight: 600 }}>{d.v}</span>
+              </div>
+            );
+          })}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12 }}>
+            <Btn onClick={function () { onDismiss(id); }}>Dismiss</Btn>
+            <Btn primary onClick={function () { onApprove(id); }}>{"✓ " + proposed.verb}</Btn>
+          </div>
+        </div>
+      )}
+      {status === "approved" && proposed && (
+        <div style={{ marginTop: 12, background: "rgba(22,163,74,0.06)", border: "1px solid " + C.greenBorder, borderRadius: 10, padding: "12px 16px", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 18 }}>{"✓"}</span>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: C.green }}>{proposed.confirmation}</div>
+            <div style={{ fontSize: 12, color: C.textLight, marginTop: 2 }}>{proposed.next}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Data ── */
+const rawMats = [
+  { id: "RM-001", name: "Hyaluronic Acid", supplier: "ChemCorp", lot: "LC-24891", qty: 12.5, max: 25, unit: "kg", exp: "2026-09-15", status: "Available", qc: "QC Approved", loc: "Bay A-2" },
+  { id: "RM-002", name: "Glycerin USP", supplier: "BASF", lot: "LC-24832", qty: 180, max: 200, unit: "kg", exp: "2027-01-20", status: "Available", qc: "QC Approved", loc: "Bay A-1" },
+  { id: "RM-003", name: "Cetearyl Alcohol", supplier: "Croda", lot: "LC-24756", qty: 8, max: 50, unit: "kg", exp: "2026-06-30", status: "Low Stock", qc: "QC Approved", loc: "Bay B-3" },
+  { id: "RM-004", name: "Vitamin E (Tocopherol)", supplier: "DSM", lot: "LC-24901", qty: 2.1, max: 5, unit: "kg", exp: "2026-04-10", status: "Low Stock", qc: "QC Approved", loc: "Bay C-1" },
+  { id: "RM-005", name: "Phenoxyethanol", supplier: "Ashland", lot: "LC-24812", qty: 15, max: 20, unit: "kg", exp: "2026-11-30", status: "Available", qc: "QC Approved", loc: "Bay A-3" },
+  { id: "RM-006", name: "Shea Butter", supplier: "AAK", lot: "LC-24950", qty: 45, max: 50, unit: "kg", exp: "2026-08-22", status: "Quarantine", qc: "QC Pending", loc: "Quarantine Bay" },
+  { id: "RM-007", name: "Niacinamide", supplier: "Lonza", lot: "LC-24870", qty: 0, max: 10, unit: "kg", exp: "2025-12-01", status: "Expired", qc: "QC Failed", loc: "Reject Bay" },
+  { id: "RM-008", name: "Aqua (Purified Water)", supplier: "In-house", lot: "W-20260219", qty: 500, max: 1000, unit: "L", exp: "2026-02-20", status: "Available", qc: "QC Approved", loc: "Tank 1" },
+];
+
+const batches = [
+  { id: "WO-93810", product: "Cedar & Clove Shave Cream 15g", brand: "Brand A", qty: 2000, status: "Batching", started: "19 Feb, 08:30", op: "Tom W.", prog: 65 },
+  { id: "WO-59285", product: "Atlas Foam Shave Gel 100ml", brand: "Brand B", qty: 5000, status: "Filling", started: "18 Feb, 14:00", op: "Sarah K.", prog: 40 },
+  { id: "WO-93811", product: "Hydrating Face Serum 30ml", brand: "Brand C", qty: 3000, status: "Batching", started: "19 Feb, 10:15", op: "James L.", prog: 30 },
+  { id: "WO-59290", product: "Gentle Cleanser 150ml", brand: "Brand A", qty: 1500, status: "Packaging", started: "17 Feb, 09:00", op: "Maria G.", prog: 85 },
+  { id: "WO-59295", product: "Night Moisturiser 50ml", brand: "Brand D", qty: 2500, status: "Complete", started: "16 Feb, 07:00", op: "Tom W.", prog: 100 },
+  { id: "WO-59280", product: "SPF Sunscreen 40ml", brand: "Brand B", qty: 4000, status: "Released", started: "14 Feb, 06:00", op: "Sarah K.", prog: 100 },
+];
+
+const batchRecipe = [
+  { rm: "RM-008", name: "Aqua (Purified Water)", req: 45.0, unit: "kg", done: true, actual: 45.02 },
+  { rm: "RM-002", name: "Glycerin USP", req: 8.5, unit: "kg", done: true, actual: 8.51 },
+  { rm: "RM-001", name: "Hyaluronic Acid", req: 0.5, unit: "kg", done: true, actual: 0.50 },
+  { rm: "RM-003", name: "Cetearyl Alcohol", req: 3.0, unit: "kg", done: false, actual: null },
+  { rm: "RM-005", name: "Phenoxyethanol", req: 1.0, unit: "kg", done: false, actual: null },
+  { rm: "RM-004", name: "Vitamin E (Tocopherol)", req: 0.2, unit: "kg", done: false, actual: null },
+];
+
+const goodsInQ = [
+  { po: "PO-8834", sup: "Croda", items: [{ n: "Cetearyl Alcohol", q: 50, u: "kg", lot: "LC-25001" }, { n: "Stearic Acid", q: 25, u: "kg", lot: "LC-25002" }], exp: "2026-02-19", st: "Awaiting Scan" },
+  { po: "PO-8839", sup: "DSM", items: [{ n: "Vitamin E (Tocopherol)", q: 10, u: "kg", lot: "LC-25010" }], exp: "2026-02-19", st: "Awaiting Scan" },
+  { po: "PO-8841", sup: "Lonza", items: [{ n: "Niacinamide", q: 15, u: "kg", lot: "LC-25015" }, { n: "Panthenol", q: 8, u: "kg", lot: "LC-25016" }], exp: "2026-02-20", st: "Scheduled" },
+];
+
+const insights = [
+  { id: "i1", title: "Cetearyl Alcohol running low — needed for 2 batches today", agent: "Scheduling Agent", ac: "green", sev: "warning",
+    bullets: ["Only 8kg remaining. WO-93810 needs 3kg, WO-93811 needs 4.5kg.", "PO-8834 (50kg from Croda) arriving today — scan in and fast-track QC.", "Standard QC = 4hrs. If delayed, WO-93811 stalls until tomorrow."],
+    proposed: { title: "Fast-track QC for incoming Cetearyl Alcohol", verb: "Approve Fast-Track",
+      details: [{ l: "Material", v: "Cetearyl Alcohol (50kg)" }, { l: "Supplier", v: "Croda (approved)" }, { l: "QC Priority", v: "Urgent (2hr vs 4hr)" }, { l: "Unblocks", v: "WO-93810, WO-93811" }],
+      confirmation: "QC team notified — fast-track testing for PO-8834.", next: "Expected release: 2:30 PM today." } },
+  { id: "i2", title: "Niacinamide expired — reorder before Brand C batch", agent: "Operations Agent", ac: "blue", sev: "amber",
+    bullets: ["RM-007 expired Dec 2025. 0kg available.", "Brand C WO-93820 (24 Feb) needs 1.2kg.", "PO-8841 (15kg) arriving tomorrow from Lonza."], proposed: null },
+];
+
+/* ── Main App ── */
+function App() {
+  const [tab, setTab] = useState("dashboard");
+  const [toast, setToast] = useState(null);
+  const [compStep, setCompStep] = useState(3);
+  const [compScans, setCompScans] = useState({});
+  const [goodsScanned, setGoodsScanned] = useState({});
+  const [insStatus, setInsStatus] = useState({});
+
+  const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: "📊" },
+    { id: "goods-in", label: "Goods In", icon: "📥" },
+    { id: "stock", label: "Raw Materials", icon: "🧪" },
+    { id: "compounding", label: "Compounding", icon: "⚗️" },
+    { id: "batches", label: "Batch Records", icon: "📋" },
+  ];
+
+  const avail = rawMats.filter(function (r) { return r.status === "Available"; }).length;
+  const quar = rawMats.filter(function (r) { return r.status === "Quarantine"; }).length;
+  const low = rawMats.filter(function (r) { return r.status === "Low Stock"; }).length;
+  const expired = rawMats.filter(function (r) { return r.status === "Expired"; }).length;
+
+  function showToast(type, msg) {
+    setToast({ type: type, msg: msg });
+    setTimeout(function () { setToast(null); }, 4000);
+  }
+
+  function handleGoodsScan(code) {
+    const po = goodsInQ.find(function (g) { return g.po === code; });
+    if (po) {
+      setGoodsScanned(function (p) { return Object.assign({}, p, { [code]: true }); });
+      showToast("success", "✓ " + po.po + " from " + po.sup + " — " + po.items.length + " item(s) received. Sent to quarantine.");
+    } else {
+      showToast("error", "✗ \"" + code + "\" not found. Check PO number.");
+    }
+  }
+
+  function handleCompoundScan(code) {
+    const step = batchRecipe[compStep];
+    if (!step) return;
+    const input = code.trim().toLowerCase();
+    const rmCode = step.rm.toLowerCase();
+    const rmNum = rmCode.replace("rm-", "");
+    const nameMatch = step.name.toLowerCase();
+    var isMatch = input === rmCode || input === rmNum || input === nameMatch || input === "rm" + rmNum;
+    if (isMatch) {
+      const actualVal = (step.req + (Math.random() * 0.04 - 0.02)).toFixed(2);
+      setCompScans(function (p) { return Object.assign({}, p, { [compStep]: { actual: actualVal } }); });
+      setCompStep(function (s) { return s + 1; });
+      showToast("success", "✓ " + step.name + " verified. Dispense " + step.req + " " + step.unit + ".");
+    } else {
+      showToast("error", "✗ WRONG MATERIAL! Expected " + step.name + " (" + step.rm + "). Scanned \"" + code + "\". Do NOT dispense.");
+    }
+  }
+
+  return (
+    <div style={{ display: "flex", height: "100vh", background: C.pageBg, fontFamily: "-apple-system, BlinkMacSystemFont, sans-serif", fontSize: 14, color: C.textDark, overflow: "hidden" }}>
+
+      {/* Icon Rail */}
+      <div style={{ width: 48, background: C.iconRailBg, display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 16, gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg,#3B82F6,#06B6D4)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+          <span style={{ color: "#fff", fontWeight: 800, fontSize: 15 }}>W</span>
+        </div>
+      </div>
+
+      {/* Sidebar */}
+      <div style={{ width: 200, background: C.sidebarBg, padding: "16px 0", flexShrink: 0 }}>
+        <div style={{ padding: "4px 16px 20px" }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#FFF" }}>BIO-NOVATION</div>
+          <div style={{ fontSize: 11, color: C.sidebarText, marginTop: 2 }}>Contract Manufacturer</div>
+        </div>
+        <div style={{ padding: "12px 16px 8px", fontSize: 11, fontWeight: 600, color: C.textLight }}>Production</div>
+        {navItems.map(function (t) {
+          return (
+            <div key={t.id} onClick={function () { setTab(t.id); }} style={{ padding: "9px 16px", margin: "1px 8px", borderRadius: 8, background: tab === t.id ? C.sidebarActive : "transparent", color: tab === t.id ? "#FFF" : C.sidebarText, fontSize: 13, fontWeight: tab === t.id ? 600 : 400, cursor: "pointer" }}>
+              {t.icon + " " + t.label}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Main */}
+      <div style={{ flex: 1, overflow: "auto" }}>
+        {/* Top Bar */}
+        <div style={{ background: C.contentBg, borderBottom: "1px solid " + C.border, padding: "12px 32px", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 16 }}>
+          <div style={{ width: 28, height: 28, borderRadius: "50%", background: "#A78BFA", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: "#fff", fontWeight: 600 }}>W</div>
+          <span style={{ fontSize: 13, fontWeight: 500 }}>Willow</span>
+          <div style={{ width: 28, height: 28, borderRadius: "50%", background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "#fff", fontWeight: 700 }}>TW</div>
+        </div>
+
+        {/* Hero */}
+        {tab === "dashboard" && (
+          <div style={{ background: "linear-gradient(135deg,#4338CA,#818CF8)", padding: "28px 32px", textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 600, color: "#FFF" }}>Good afternoon, User</div>
+            <div style={{ fontSize: 14, color: "rgba(255,255,255,0.7)", marginTop: 4 }}>Thursday, 19 February 2026</div>
+          </div>
+        )}
+
+        {/* Toast */}
+        {toast && (
+          <div style={{ position: "fixed", top: 80, right: 32, zIndex: 999, padding: "14px 20px", borderRadius: 12, background: toast.type === "success" ? C.greenBg : C.redBg, border: "1px solid " + (toast.type === "success" ? C.greenBorder : C.redBorder), color: toast.type === "success" ? C.green : C.red, fontSize: 14, fontWeight: 600, boxShadow: "0 4px 20px rgba(0,0,0,0.1)", maxWidth: 500 }}>
+            {toast.msg}
+          </div>
+        )}
+
+        <div style={{ padding: "24px 32px", background: C.contentBg, minHeight: "60vh" }}>
+
+          {/* DASHBOARD */}
+          {tab === "dashboard" && (
+            <div>
+              <div style={{ border: "1px solid " + C.border, borderRadius: 12, padding: "20px 24px", marginBottom: 24 }}>
+                <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 16px" }}>Production Insights</h2>
+                {insights.filter(function (x) { return insStatus[x.id] !== "dismissed"; }).map(function (x) {
+                  return (
+                    <InsightCard key={x.id} id={x.id} title={x.title} agent={x.agent} ac={x.ac} sev={x.sev} bullets={x.bullets} proposed={x.proposed} status={insStatus[x.id]}
+                      onApprove={function (xid) { setInsStatus(function (p) { return Object.assign({}, p, { [xid]: "approved" }); }); }}
+                      onDismiss={function (xid) { setInsStatus(function (p) { return Object.assign({}, p, { [xid]: "dismissed" }); }); }}
+                    />
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 24 }}>
+                <div style={{ border: "1px solid " + C.border, borderRadius: 12, padding: "16px 20px" }}>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 14px" }}>Jobs Today</h3>
+                  {batches.filter(function (b) { return b.status !== "Complete" && b.status !== "Released"; }).map(function (b, i) {
+                    const col = b.status === "Batching" ? "#6D28D9" : b.status === "Filling" ? "#B45309" : "#BE185D";
+                    const bg = b.status === "Batching" ? "#F5F3FF" : b.status === "Filling" ? "#FFFBEB" : "#FDF2F8";
+                    return (
+                      <div key={i} style={{ borderLeft: "3px solid " + col, background: bg, borderRadius: "0 8px 8px 0", padding: "10px 12px", marginBottom: 8 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ fontSize: 12, color: C.textLight }}>Scheduled</span><Badge status={b.status} /></div>
+                        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>{b.id}</div>
+                        <div style={{ fontSize: 12, color: C.textMed }}>{b.product}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ border: "1px solid " + C.border, borderRadius: 12, padding: "16px 20px" }}>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 14px" }}>Goods In Today</h3>
+                  {goodsInQ.filter(function (g) { return g.exp === "2026-02-19"; }).map(function (g, i) {
+                    return (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", marginBottom: 6, background: "#F8FAFC", borderRadius: 8 }}>
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 600 }}>{g.po}</div>
+                          <div style={{ fontSize: 12, color: C.textLight }}>{g.sup}</div>
+                        </div>
+                        <Badge status={goodsScanned[g.po] ? "Received" : g.st} />
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ border: "1px solid " + C.border, borderRadius: 12, padding: "16px 20px" }}>
+                  <h3 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 14px" }}>Warnings</h3>
+                  <div style={{ background: C.warningBg, border: "1px solid " + C.warningBorder, borderRadius: 10, padding: "12px 16px", marginBottom: 10 }}>
+                    <div style={{ fontWeight: 700, color: C.red, fontSize: 13 }}>RM-007 Niacinamide expired</div>
+                    <div style={{ fontSize: 12, color: C.textMed, marginTop: 4 }}>Expired Dec 2025. Brand C needs 1.2kg next week.</div>
+                  </div>
+                  <div style={{ background: C.warningBg, border: "1px solid " + C.warningBorder, borderRadius: 10, padding: "12px 16px" }}>
+                    <div style={{ fontWeight: 700, color: C.red, fontSize: 13 }}>RM-003 Cetearyl Alcohol low</div>
+                    <div style={{ fontSize: 12, color: C.textMed, marginTop: 4 }}>8kg left, 7.5kg needed today.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* GOODS IN */}
+          {tab === "goods-in" && (
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 24px" }}>Goods In — Receiving</h1>
+              <div style={{ background: "#F0F9FF", border: "2px solid " + C.accent, borderRadius: 12, padding: "20px 24px", marginBottom: 24 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Scan incoming delivery</div>
+                <p style={{ fontSize: 13, color: C.textMed, marginBottom: 12 }}>Scan the PO barcode. System verifies against expected deliveries and routes to quarantine.</p>
+                <ScanBox onScan={handleGoodsScan} placeholder="Scan PO barcode (try PO-8834)..." />
+              </div>
+              <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Expected Deliveries</h3>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead><tr style={{ borderBottom: "1px solid " + C.border }}><TH>PO</TH><TH>Supplier</TH><TH>Items</TH><TH>Expected</TH><TH>Status</TH></tr></thead>
+                <tbody>
+                  {goodsInQ.map(function (g, i) {
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid " + C.borderLight }}>
+                        <td style={{ padding: "14px 12px", fontWeight: 600, fontSize: 13 }}>{g.po}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13 }}>{g.sup}</td>
+                        <td style={{ padding: "14px 12px" }}>{g.items.map(function (it, j) { return (<div key={j} style={{ fontSize: 12, color: C.textMed }}>{it.n + " — " + it.q + it.u}</div>); })}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13 }}>{g.exp}</td>
+                        <td style={{ padding: "14px 12px" }}><Badge status={goodsScanned[g.po] ? "Received" : g.st} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* RAW MATERIALS */}
+          {tab === "stock" && (
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 24px" }}>Raw Materials</h1>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead><tr style={{ borderBottom: "1px solid " + C.border }}><TH>Material</TH><TH>Supplier</TH><TH>Lot</TH><TH>Stock</TH><TH>Expiry</TH><TH>Location</TH><TH>QC</TH><TH>Status</TH></tr></thead>
+                <tbody>
+                  {rawMats.map(function (r, i) {
+                    const dotCol = r.status === "Available" ? C.green : r.status === "Quarantine" ? C.amber : r.status === "Expired" ? C.red : "#D97706";
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid " + C.borderLight }}>
+                        <td style={{ padding: "14px 12px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <Dot color={dotCol} />
+                            <div>
+                              <div style={{ fontWeight: 500, fontSize: 13 }}>{r.name}</div>
+                              <div style={{ fontSize: 11, color: C.textLight, fontFamily: "monospace" }}>{r.id}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: C.textLight }}>{r.supplier}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 12, fontFamily: "monospace" }}>{r.lot}</td>
+                        <td style={{ padding: "14px 12px" }}><ProgressBar value={r.qty} max={r.max} unit={r.unit} /></td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: new Date(r.exp) < new Date() ? C.red : C.textMed }}>{r.exp}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 12, color: C.textLight }}>{r.loc}</td>
+                        <td style={{ padding: "14px 12px" }}><Badge status={r.qc} /></td>
+                        <td style={{ padding: "14px 12px" }}><Badge status={r.status} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* COMPOUNDING */}
+          {tab === "compounding" && (
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
+                <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Compounding — WO-93810</h1>
+                <Badge status="Batching" />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 24 }}>
+                <div style={{ background: "#F8FAFC", borderRadius: 12, padding: "16px 20px", border: "1px solid " + C.border }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: C.textLight, textTransform: "uppercase", marginBottom: 8 }}>Batch Details</div>
+                  {[{ l: "Product", v: "Cedar & Clove Shave Cream 15g" }, { l: "Brand", v: "Brand A" }, { l: "Batch Size", v: "2,000 units" }, { l: "Operator", v: "Tom W." }].map(function (d, i) {
+                    return (<div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "6px 0", borderBottom: i < 3 ? "1px solid " + C.borderLight : "none" }}><span style={{ color: C.textLight }}>{d.l}</span><span style={{ fontWeight: 600 }}>{d.v}</span></div>);
+                  })}
+                </div>
+                <div style={{ background: "#F0F9FF", border: "2px solid " + C.accent, borderRadius: 12, padding: "16px 20px" }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Scan next ingredient</div>
+                  <p style={{ fontSize: 13, color: C.textMed, marginBottom: 8 }}>
+                    {compStep < batchRecipe.length
+                      ? "Step " + (compStep + 1) + "/" + batchRecipe.length + ": Scan " + batchRecipe[compStep].name + " (" + batchRecipe[compStep].rm + ")"
+                      : "All ingredients scanned and verified!"}
+                  </p>
+                  {compStep < batchRecipe.length && (
+                    <ScanBox onScan={handleCompoundScan} placeholder={"Scan " + batchRecipe[compStep].rm + "..."} />
+                  )}
+                </div>
+              </div>
+
+              <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Batch Recipe — Ingredient Verification</h3>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead><tr style={{ borderBottom: "1px solid " + C.border }}><TH>Step</TH><TH>Material</TH><TH>Code</TH><TH>Required</TH><TH>Actual</TH><TH>Status</TH></tr></thead>
+                <tbody>
+                  {batchRecipe.map(function (r, i) {
+                    const scanned = r.done || compScans[i];
+                    const actual = r.done ? r.actual : (compScans[i] ? compScans[i].actual : null);
+                    const isNext = i === compStep;
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid " + C.borderLight, background: isNext ? "rgba(37,99,235,0.04)" : "transparent" }}>
+                        <td style={{ padding: "14px 12px", fontWeight: 700, color: C.textLight }}>{i + 1}</td>
+                        <td style={{ padding: "14px 12px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                            <Dot color={scanned ? C.green : isNext ? C.accent : C.textMuted} />
+                            <span style={{ fontWeight: 500, fontSize: 13 }}>{r.name}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "14px 12px", fontSize: 12, fontFamily: "monospace", color: C.textLight }}>{r.rm}</td>
+                        <td style={{ padding: "14px 12px", fontWeight: 600 }}>{r.req + " " + r.unit}</td>
+                        <td style={{ padding: "14px 12px", fontWeight: 600, color: actual ? C.green : C.textMuted }}>{actual ? actual + " " + r.unit : "—"}</td>
+                        <td style={{ padding: "14px 12px" }}>
+                          {scanned ? <Badge status="Verified" /> : isNext ? <Badge status="Pending Scan" /> : <span style={{ fontSize: 12, color: C.textMuted }}>Waiting</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {compStep >= batchRecipe.length && (
+                <div style={{ marginTop: 20, background: C.greenBg, border: "1px solid " + C.greenBorder, borderRadius: 12, padding: "16px 20px", display: "flex", alignItems: "center", gap: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: C.green }}>All ingredients verified — ready for mixing</div>
+                    <div style={{ fontSize: 13, color: C.textMed, marginTop: 2 }}>Electronic Batch Record updated.</div>
+                  </div>
+                  <div style={{ marginLeft: "auto" }}><Btn primary>{"Start Mixing"}</Btn></div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BATCH RECORDS */}
+          {tab === "batches" && (
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 24px" }}>Batch Records</h1>
+              <div style={{ display: "flex", marginBottom: 16, alignItems: "baseline" }}>
+                {[
+                  { v: 2, c: "#6D28D9", l: "Batching" },
+                  { v: 1, c: "#B45309", l: "Filling" },
+                  { v: 1, c: "#BE185D", l: "Packaging" },
+                  { v: 2, c: C.green, l: "Complete" },
+                ].map(function (s, i) {
+                  return (
+                    <div key={i} style={{ padding: i === 0 ? "0 24px 0 0" : "0 24px", borderRight: i < 3 ? "1px solid " + C.border : "none" }}>
+                      <span style={{ fontSize: 32, fontWeight: 700, color: s.c }}>{s.v}</span>
+                      <span style={{ fontSize: 14, color: C.textLight, marginLeft: 8 }}>{s.l}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <SegBar segs={[{ v: 2, c: "#6D28D9" }, { v: 1, c: "#B45309" }, { v: 1, c: "#BE185D" }, { v: 2, c: C.green }]} />
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 24 }}>
+                <thead><tr style={{ borderBottom: "1px solid " + C.border }}><TH>Work Order</TH><TH>Product</TH><TH>Brand</TH><TH>Qty</TH><TH>Operator</TH><TH>Started</TH><TH>Progress</TH><TH>Status</TH></tr></thead>
+                <tbody>
+                  {batches.map(function (b, i) {
+                    return (
+                      <tr key={i} style={{ borderBottom: "1px solid " + C.borderLight }}>
+                        <td style={{ padding: "14px 12px", fontWeight: 600, fontSize: 13 }}>{b.id}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13 }}>{b.product}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: C.textLight }}>{b.brand}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13 }}>{b.qty.toLocaleString()}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 13, color: C.textMed }}>{b.op}</td>
+                        <td style={{ padding: "14px 12px", fontSize: 12, color: C.textLight }}>{b.started}</td>
+                        <td style={{ padding: "14px 12px" }}>
+                          <div style={{ width: 80 }}>
+                            <div style={{ width: "100%", height: 6, background: C.barTrack, borderRadius: 3 }}>
+                              <div style={{ width: b.prog + "%", height: "100%", borderRadius: 3, background: b.prog === 100 ? C.green : C.accent }} />
+                            </div>
+                            <span style={{ fontSize: 11, color: C.textLight }}>{b.prog + "%"}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "14px 12px" }}><Badge status={b.status} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+        </div>
+      </div>
+    </div>
+  );
+}
+
+    ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>
